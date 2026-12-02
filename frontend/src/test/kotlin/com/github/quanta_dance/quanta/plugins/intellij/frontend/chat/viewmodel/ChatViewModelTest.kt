@@ -82,6 +82,38 @@ class ChatViewModelTest {
         }
 
     @Test
+    fun `shows submitted user message and thinking state before the backend responds`() =
+        runBlocking {
+            val submissionStarted = CompletableDeferred<Unit>()
+            val releaseSubmission = CompletableDeferred<Unit>()
+            val repository = mockRepository()
+            coEvery { repository.sendMessage("Explain the failure") } coAnswers {
+                submissionStarted.complete(Unit)
+                releaseSubmission.await()
+            }
+            val viewModel =
+                ChatViewModel(
+                    coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+                    repository = repository,
+                )
+
+            viewModel.onPromptInputChanged("Explain the failure")
+            viewModel.onSendMessage()
+            submissionStarted.await()
+
+            assertEquals(
+                listOf("Explain the failure", "AI is thinking…"),
+                viewModel.chatMessagesFlow.value.map(ChatMessage::content),
+            )
+            assertIs<MessageInputState.Sending>(viewModel.promptInputState.value)
+
+            releaseSubmission.complete(Unit)
+            yield()
+            assertEquals(emptyList(), viewModel.chatMessagesFlow.value)
+            viewModel.dispose()
+        }
+
+    @Test
     fun `forwards dialog visibility changes without a polling timer`() =
         runBlocking {
             val repository = mockRepository()

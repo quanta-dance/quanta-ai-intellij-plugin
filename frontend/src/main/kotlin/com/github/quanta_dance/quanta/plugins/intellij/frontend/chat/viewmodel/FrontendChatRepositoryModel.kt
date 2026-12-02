@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 
 /**
  * Frontend-side view model adapter over the split-mode RPC layer.
@@ -301,8 +302,25 @@ class FrontendChatRepositoryModel(
     }
 
     override suspend fun createNewSession() {
-        ChatRepositoryRpcApi.getInstance().createNewSession(project.rpcProjectPath())
-        refreshCurrentState()
+        val previousMessages = _messagesFlow.value
+        val previousSessions = _sessionsFlow.value
+        val newSession =
+            ChatSessionDto(
+                id = "pending-${UUID.randomUUID()}",
+                title = "Chat ${previousSessions.size + 1}",
+                updatedAtEpochMs = System.currentTimeMillis(),
+                isActive = true,
+            )
+        _messagesFlow.value = emptyList()
+        _sessionsFlow.value = listOf(newSession) + previousSessions.map { it.copy(isActive = false) }
+        try {
+            ChatRepositoryRpcApi.getInstance().createNewSession(project.rpcProjectPath())
+            refreshCurrentState()
+        } catch (error: Throwable) {
+            _messagesFlow.value = previousMessages
+            _sessionsFlow.value = previousSessions
+            throw error
+        }
     }
 
     override suspend fun activateSession(sessionId: String) {
