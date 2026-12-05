@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2026.12.03]
+
+This release makes chat interactions feel immediate, with optimistic feedback for sent messages, newly created conversations, and restored conversation histories.
+
+### Improved
+- Render submitted user messages and an AI-thinking indicator immediately, before the backend request completes.
+- Show a provisional active tab and clear the transcript immediately when creating a new chat, then reconcile it with the persisted session.
+- Keep optimistic queued messages visible until the backend confirms the refreshed conversation state.
+
+### Fixed
+- Refresh the selected conversation history immediately after switching, creating, or deleting a chat session, instead of waiting for the next outgoing message.
+- Prevent temporary new-chat tabs from accepting activation or deletion actions before their backend session is created.
+
 ## [2026.11.26]
 
 This release adds detailed MCP tool visibility and recovery controls while substantially reducing Quanta AI's idle CPU, rendering, allocation, and RPC overhead.

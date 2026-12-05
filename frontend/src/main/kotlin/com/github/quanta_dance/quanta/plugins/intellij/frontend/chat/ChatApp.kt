@@ -1462,6 +1462,7 @@ private fun sessionTabs(
     ) {
         sessions.forEach { session ->
             val active = session.isActive
+            val pending = session.id.startsWith("pending-")
             Row(
                 modifier =
                     Modifier
@@ -1473,10 +1474,15 @@ private fun sessionTabs(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
-                    modifier = Modifier.clickable { onSessionSelected(session.id) },
+                    modifier =
+                        if (pending) {
+                            Modifier
+                        } else {
+                            Modifier.clickable { onSessionSelected(session.id) }
+                        },
                 ) {
                     Text(
-                        text = session.title,
+                        text = if (pending) "${session.title}…" else session.title,
                         style =
                             JewelTheme.defaultTextStyle.copy(
                                 fontSize = 12.sp,
@@ -1484,25 +1490,27 @@ private fun sessionTabs(
                             ),
                     )
                 }
-                Icon(
-                    key = ChatAppIcons.Header.close,
-                    contentDescription = "Delete session",
-                    modifier =
-                        Modifier.size(12.dp).clickable {
-                            val confirmed =
-                                Messages.showYesNoDialog(
-                                    project,
-                                    "Delete chat '${session.title}'?",
-                                    "Delete Chat",
-                                    "Delete",
-                                    "Cancel",
-                                    Messages.getQuestionIcon(),
-                                ) == Messages.YES
-                            if (confirmed) {
-                                onSessionDeleted(session.id)
-                            }
-                        },
-                )
+                if (!pending) {
+                    Icon(
+                        key = ChatAppIcons.Header.close,
+                        contentDescription = "Delete session",
+                        modifier =
+                            Modifier.size(12.dp).clickable {
+                                val confirmed =
+                                    Messages.showYesNoDialog(
+                                        project,
+                                        "Delete chat '${session.title}'?",
+                                        "Delete Chat",
+                                        "Delete",
+                                        "Cancel",
+                                        Messages.getQuestionIcon(),
+                                    ) == Messages.YES
+                                if (confirmed) {
+                                    onSessionDeleted(session.id)
+                                }
+                            },
+                    )
+                }
             }
         }
     }

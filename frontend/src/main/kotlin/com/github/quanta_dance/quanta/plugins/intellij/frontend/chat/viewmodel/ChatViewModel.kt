@@ -4,6 +4,7 @@
 package com.github.quanta_dance.quanta.plugins.intellij.frontend.chat.viewmodel
 
 import com.github.quanta_dance.quanta.plugins.intellij.shared.contracts.ChatMessage
+import com.github.quanta_dance.quanta.plugins.intellij.shared.contracts.ChatMessage.ChatMessageType.AI_THINKING
 import com.github.quanta_dance.quanta.plugins.intellij.shared.rpc.models.AcpAgentDto
 import com.github.quanta_dance.quanta.plugins.intellij.shared.rpc.models.AgentInfoDto
 import com.github.quanta_dance.quanta.plugins.intellij.shared.rpc.models.ChatPlanStatusDto
@@ -130,13 +131,22 @@ class ChatViewModel(
             messagesFlow = repository.messagesFlow,
         )
 
-    private val queuedMessages = ArrayDeque<String>()
+    private data class QueuedMessage(
+        val token: String,
+        val content: String,
+    )
+
+    private val queuedMessages = ArrayDeque<QueuedMessage>()
+    private val pendingMessages = LinkedHashMap<String, List<ChatMessage>>()
+    private var backendMessages: List<ChatMessage> = emptyList()
     private var currentSendMessageJob: Job? = null
 
     init {
         repository.messagesFlow
-            .onEach { messages -> _chatMessagesFlow.value = messages }
-            .launchIn(coroutineScope)
+            .onEach { messages ->
+                backendMessages = messages
+                publishChatMessages()
+            }.launchIn(coroutineScope)
 
         repository.sessionsFlow
             .onEach { sessions -> _sessionsFlow.value = sessions }
@@ -166,9 +176,19 @@ class ChatViewModel(
 
     override fun onSendMessage() {
         val currentUserMessage = getCurrentInputTextIfNotEmpty() ?: return
+        val queuedMessage =
+            QueuedMessage(
+                token =
+                    java.util.UUID
+                        .randomUUID()
+                        .toString(),
+                content = currentUserMessage,
+            )
         val sendMessageJob =
             synchronized(queuedMessages) {
-                queuedMessages.addLast(currentUserMessage)
+                queuedMessages.addLast(queuedMessage)
+                pendingMessages[queuedMessage.token] = optimisticMessagesFor(currentUserMessage)
+                publishChatMessages()
                 currentSendMessageJob ?: startSendingQueuedMessages().also { currentSendMessageJob = it }
             }
         emitPromptInputState(MessageInputState.Sending(""))
@@ -179,6 +199,8 @@ class ChatViewModel(
         val sendMessageJob =
             synchronized(queuedMessages) {
                 queuedMessages.clear()
+                pendingMessages.clear()
+                publishChatMessages()
                 currentSendMessageJob.also { currentSendMessageJob = null }
             }
         sendMessageJob?.cancel()
@@ -194,7 +216,7 @@ class ChatViewModel(
     }
 
     override fun onCreateNewSession() {
-        coroutineScope.launch {
+        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             repository.createNewSession()
         }
     }
@@ -311,12 +333,23 @@ class ChatViewModel(
                                 }
                             }
                         }
-                    repository.sendMessage(messages.joinToString(separator = "\n\n"))
+                    repository.sendMessage(
+                        messages.joinToString(
+                            separator = "\n\n",
+                            transform = QueuedMessage::content,
+                        ),
+                    )
+                    synchronized(queuedMessages) {
+                        messages.forEach { pendingMessages.remove(it.token) }
+                        publishChatMessages()
+                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 synchronized(queuedMessages) {
                     currentSendMessageJob = null
+                    pendingMessages.clear()
+                    publishChatMessages()
                 }
                 emitPromptInputState(MessageInputState.SendFailed(e.message ?: "Unknown error", e))
             } finally {
@@ -328,10 +361,22 @@ class ChatViewModel(
             }
         }
 
+    private fun optimisticMessagesFor(messageContent: String): List<ChatMessage> =
+        listOf(
+            ChatMessage(content = messageContent, author = "Me", isMyMessage = true),
+            ChatMessage(content = "AI is thinking…", author = "Quanta AI", type = AI_THINKING),
+        )
+
+    private fun publishChatMessages() {
+        val pending = synchronized(queuedMessages) { pendingMessages.values.flatten() }
+        _chatMessagesFlow.value = backendMessages + pending
+    }
+
     override fun dispose() {
         val sendMessageJob =
             synchronized(queuedMessages) {
                 queuedMessages.clear()
+                pendingMessages.clear()
                 currentSendMessageJob.also { currentSendMessageJob = null }
             }
         sendMessageJob?.cancel()

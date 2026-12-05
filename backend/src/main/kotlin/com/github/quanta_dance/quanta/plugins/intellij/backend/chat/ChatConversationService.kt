@@ -217,7 +217,7 @@ class ChatConversationService(
         onChatPublicationThread {
             persistence.saveActiveAgents(agentManager.getPersistedAgentProfiles())
             val sessionId = persistence.createSession()
-            _messages.value = emptyList()
+            publishSessionMessages(emptyList())
             refreshSessions()
             openAIService.switchToSession(sessionId, null)
             project.service<SessionPlanService>().publishCurrentStatus()
@@ -235,7 +235,7 @@ class ChatConversationService(
         onChatPublicationThread {
             persistence.saveActiveAgents(agentManager.getPersistedAgentProfiles())
             if (!persistence.activateSession(sessionId)) return@onChatPublicationThread
-            _messages.value = persistence.loadActiveMessages()
+            publishSessionMessages(persistence.loadActiveMessages())
             refreshSessions()
             openAIService.switchToSession(sessionId, persistence.getActiveLastResponseId())
             project.service<SessionPlanService>().publishCurrentStatus()
@@ -248,7 +248,7 @@ class ChatConversationService(
             persistence.saveActiveAgents(agentManager.getPersistedAgentProfiles())
             acpDelegations.cancelForSession(sessionId)
             val nextSessionId = persistence.deleteSession(sessionId)
-            _messages.value = persistence.loadActiveMessages()
+            publishSessionMessages(persistence.loadActiveMessages())
             refreshSessions()
             openAIService.switchToSession(nextSessionId, persistence.getActiveLastResponseId())
             project.service<SessionPlanService>().publishCurrentStatus()
@@ -1161,6 +1161,12 @@ class ChatConversationService(
     private fun persistMessagesNow() {
         persistence.saveActiveMessages(_messages.value, openAIService.getLastResponseId())
         refreshSessions()
+    }
+
+    /** Publishes session-local history and advances the revision consumed by frontend snapshot refreshes. */
+    private fun publishSessionMessages(messages: List<ChatMessage>) {
+        _messages.value = messages
+        messageRevision.incrementAndGet()
     }
 
     private fun refreshSessions() {
